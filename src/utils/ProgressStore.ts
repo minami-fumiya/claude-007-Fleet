@@ -24,6 +24,7 @@ import { emptySpecialOps, ISpecialOps, parseSpecialOps } from '@/systems/Special
 import { emptyWorld, IWorld, parseWorld } from '@/systems/WorldSystem';
 import { emptyOpenSea, IOpenSeaProgress, parseOpenSea } from '@/systems/OpenSeaSystem';
 import { IGiantRecord, IShipRecord, parseGiantRecords, parseShipRecords } from '@/systems/ShipRecordSystem';
+import { IChronicle, parseChronicle } from '@/systems/ChronicleSystem';
 import { accrueSeaIncome, emptySeaControl, expireCounter, heldAreas, ISeaControl, parseSeaControl } from '@/systems/SeaControlSystem';
 import { incomeAreas, withAreaEvent } from '@/utils/SeaControlView';
 import campaignData from '@/data/campaign.json';
@@ -183,6 +184,8 @@ export interface INationProgress {
   seenNew: SeenNew;
   /** 記念日と特別海域 (#416): the week whose special sea was won, and the anniversaries won */
   specialOps: ISpecialOps;
+  /** 史実の年表 (0.0.76): the day the navy's chronicle began and how its operations ended; missing: not begun */
+  chronicle?: IChronicle;
   /** 外洋 (#65): the voyage under way, the farthest ring won in and battles won at sea */
   world: IWorld;
   /** 本当のオープンワールド (#445, 0.0.68): the explored chart and the distance sailed on the open sea */
@@ -457,6 +460,7 @@ function parseNation(data: Record<string, unknown>, defaultResources: IResources
     giantRecords: parseGiantRecords(data.giantRecords),
     seenNew: parseSeenNew(data.seenNew),
     specialOps: parseSpecialOps(data.specialOps),
+    ...(parseChronicle(data.chronicle) ? { chronicle: parseChronicle(data.chronicle) } : {}),
     world: parseWorld(data.world),
     openSea: parseOpenSea(data.openSea),
     ...(typeof data.focusSeen === 'number' && data.focusSeen >= 0 ? { focusSeen: data.focusSeen } : {}),

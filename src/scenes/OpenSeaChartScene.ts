@@ -6,7 +6,7 @@ import { baseOfProgress, baseReaches, nationBases, openBases } from '@/systems/B
 import { theatersFor } from '@/systems/CampaignSystem';
 import { OBJECTIVE_LABEL } from '@/scenes/CampaignMapScene';
 import {
-  FUEL_MAX, ISectorRef, WORLD_MAP, areaAt, exploredCount, findRoute, homePort, isExplored, isSea, lonLatOf, lonLatText, routeFuel, routeLength,
+  FUEL_MAX, ISectorRef, WORLD_MAP, areaAt, exploredCount, findRoute, homePort, isExplored, isSea, lonLatOf, lonLatText, routeFuel, routeLength, sectorAt,
   theaterOf, wrapCol,
 } from '@/systems/OpenSeaSystem';
 import { ICampaignData, Objective } from '@/types/Campaign';
@@ -17,6 +17,10 @@ import { CONTROL_LOW, CONTROL_SAFE, ISeaRegion, controlWord, regionAt, regionByI
 import { airFields, navyAir, navyControl, suppliedRegions } from '@/utils/SeaControlView';
 import { AIR_HIGH, AIR_LOW, AIR_MISSIONS, AIR_MISSION_JA, clearAirOp, fieldsFor, setAirOp } from '@/systems/AirControlSystem';
 import { emptySeaControl } from '@/systems/SeaControlSystem';
+import { carryMul, chronicleOf, chronicleRows, eventResident, IChronicleRow, operationDate, operationOn } from '@/systems/ChronicleSystem';
+import { DISCOVERY_JA, foundCounts, islandPlaces } from '@/systems/DiscoverySystem';
+import { residentPos } from '@/systems/WorldSim';
+import { NATION_INFO } from '@/config/NationInfo';
 import { TIME_LABEL, WEATHER_LABEL } from '@/systems/WeatherSystem';
 import { clockText, frontsAt, seaSky } from '@/systems/WorldClock';
 import { addPanel, fitText, UIButton } from '@/ui/components/UIKit';
@@ -91,7 +95,7 @@ type ChartLayer = 'explore' | 'sea' | 'air' | 'supply';
 const LAYERS: readonly ChartLayer[] = ['explore', 'sea', 'air', 'supply'];
 const LAYER_JA: Record<ChartLayer, string> = { explore: '探索', sea: '制海権', air: '制空権', supply: '補給線' };
 const LEGEND: Record<ChartLayer, string> = {
-  explore: '金の丸: 軍港 · 白い四角: 基地 · 赤い枠: 作戦海域 (緑は攻略済み) · 三角: 艦隊 · 明るい海: 探索済み',
+  explore: '金の丸: 軍港 · 白い四角: 基地 · 赤い枠: 作戦海域 (緑は攻略済み) · 三角: 艦隊 · 桃の丸: 史実の作戦 · 明るい海: 探索済み',
   sea: `制海権: 緑 ${CONTROL_SAFE}% 以上 (船団が通る) · 黄 拮抗 · 赤 ${CONTROL_LOW}% 未満 (敵が多く、燃料が多く要る)`,
   air: `制空権: 緑 ${AIR_HIGH}% 以上 (偵察が出る) · 黄 拮抗 · 赤 ${AIR_LOW}% 以下 (敵の陸上機が空襲に来る)`,
   supply: '補給線: 緑 補給が届く (燃料が減りにくく、港の修理が増える) · 赤 補給の切れた海 (制海権が下がる)',
@@ -133,6 +137,9 @@ export class OpenSeaChartScene extends Phaser.Scene {
   private dragFrom: { x: number; y: number; left: number; top: number } | null = null;
   /** 艦隊の一覧 (0.0.72): the panel shows the fleets instead of the route, a page at a time */
   private listMode = false;
+  /** 年表 (0.0.76): the panel shows the navy's chronicle */
+  private yearMode = false;
+  private yearPage = -1;
   private listPage = 0;
   private listNote = '';
   /** 任務 (0.0.74): the duty a fleet sent from the list takes up (哨戒 has its two stances; 迎撃 waits in its base) */
@@ -163,6 +170,8 @@ export class OpenSeaChartScene extends Phaser.Scene {
     this.images = [];
     this.dest = null;
     this.listMode = false;
+    this.yearMode = false;
+    this.yearPage = -1;
     this.listPage = 0;
     this.listNote = '';
     this.plan = this.d.route.length > 0 ? [this.d.at, ...this.d.route] : null;
@@ -342,6 +351,11 @@ export class OpenSeaChartScene extends Phaser.Scene {
       if (!p) continue;
       g.fillStyle(openIds.has(base.id) ? 0xffffff : 0x8a96a3, openIds.has(base.id) ? 1 : 0.6).fillRect(p.x - Math.max(2, k * 0.35), p.y - Math.max(2, k * 0.35), Math.max(4, k * 0.7), Math.max(4, k * 0.7));
     }
+    // 未知の島 (0.0.76): the islands found, small green squares.
+    for (const isle of islandPlaces(this.d.nation, progress.openSea.found)) {
+      const p = this.pointOf(isle);
+      if (p) g.fillStyle(Colors.success, 0.95).fillRect(p.x - Math.max(2, k * 0.3), p.y - Math.max(2, k * 0.3), Math.max(4, k * 0.6), Math.max(4, k * 0.6));
+    }
     for (const [nation, port] of Object.entries(WORLD_MAP.homePorts)) {
       const p = this.pointOf(port);
       if (!p) continue;
@@ -384,6 +398,8 @@ export class OpenSeaChartScene extends Phaser.Scene {
       if (!p) continue;
       // 反攻艦隊 (0.0.74): larger and orange, wherever it is.
       if (e.kind === 'counter') g.fillStyle(0xff8a3d, 1).fillCircle(p.x, p.y, Math.max(4, k * 0.5));
+      // 史実の作戦 (0.0.76): the day's operation, pink.
+      else if (e.kind === 'event') g.fillStyle(0xff6fb5, 1).fillCircle(p.x, p.y, Math.max(4, k * 0.5));
       else g.fillStyle(e.kind === 'convoy' ? Colors.gold : Colors.danger, 0.95).fillCircle(p.x, p.y, Math.max(2.5, k * 0.3));
     }
     const f = this.pointOf(this.d.at);
@@ -407,10 +423,17 @@ export class OpenSeaChartScene extends Phaser.Scene {
     let y = P.y + 16;
     // 艦隊の一覧 (0.0.72): a switch at the panel's top right between the route and the fleets.
     if (this.d.fleets) {
-      const tw = IS_PORTRAIT ? 170 : 120;
+      const tw = IS_PORTRAIT ? 150 : 120;
       const th = IS_PORTRAIT ? 44 : 32;
+      add(new UIButton(this, P.x + P.w - 16 - tw * 1.5 - 10, P.y + 16 + th / 2, this.yearMode ? '航路に戻る' : '史実の年表', () => {
+        this.yearMode = !this.yearMode;
+        this.yearPage = -1;
+        this.listMode = false;
+        this.drawPanel();
+      }, { variant: this.yearMode ? 'secondary' : 'primary', width: tw, height: th, fontSize: IS_PORTRAIT ? 14 : 12 }));
       add(new UIButton(this, P.x + P.w - 16 - tw / 2, P.y + 16 + th / 2, this.listMode ? '航路に戻る' : '艦隊の一覧', () => {
         this.listMode = !this.listMode;
+        this.yearMode = false;
         this.listNote = '';
         this.drawPanel();
       }, { variant: this.listMode ? 'secondary' : 'primary', width: tw, height: th, fontSize: IS_PORTRAIT ? 14 : 12 }));
@@ -418,6 +441,10 @@ export class OpenSeaChartScene extends Phaser.Scene {
       if (!IS_PORTRAIT) y += th + 8;
       if (this.listMode) {
         this.drawFleetList(add, x, y, w, P.y + P.h - 16);
+        return;
+      }
+      if (this.yearMode) {
+        this.drawChronicle(add, x, y, w, P.y + P.h - 16);
         return;
       }
     }
@@ -508,6 +535,66 @@ export class OpenSeaChartScene extends Phaser.Scene {
     const note = current ? `${field.name}の基地航空隊: ${AIR_MISSION_JA[current.mission]} (${regionById(current.region)?.name ?? ''})` : `${field.name}の基地航空隊が届きます (待機中)`;
     const t = add(this.add.text(x, by - bh / 2 - 8, note, textStyle(11, current ? Css.cyan : Css.muted)).setOrigin(0, 1));
     fitText(t, w);
+  }
+
+  /**
+   * 史実の年表 (0.0.76): today's operation (its enemy, how strong, a button to sail for its fleet), the navy's operations
+   * in order with how each went, and what has been found on the sea.
+   */
+  private drawChronicle(add: <T extends Phaser.GameObjects.GameObject>(o: T) => T, x: number, top: number, w: number, bottom: number): void {
+    const progress = loadProgress();
+    const nation = this.d.nation as Nation;
+    const now = Date.now();
+    const chronicle = chronicleOf(progress.chronicle, now);
+    const today = operationOn(nation, chronicle, now);
+    let y = top;
+    const line = (text: string, size: number, color: string = Css.text, gap = 5): void => {
+      const t = add(this.add.text(x, y, text, textStyle(size, color, { wordWrap: { width: w, useAdvancedWrap: true } })));
+      y += t.height + gap;
+    };
+    add(this.add.text(x, y, '今日の作戦', eyebrowStyle(11, Css.gold)));
+    y += IS_PORTRAIT ? 40 : 20;
+    const fleet = eventResident(nation, chronicle, now);
+    let route: ISectorRef[] | null = null;
+    if (today) {
+      line(`${operationDate(today.op)}  ${today.op.name}${today.anniversary ? ' (記念日)' : ''}`, 14, Css.gold);
+      line(today.op.text, 12);
+      const mul = carryMul(chronicle, today.day);
+      line(`敵: ${NATION_INFO[today.foe].ja} · 危険度 ${today.danger}${mul < 1 ? ' · 前の勝利で敵が弱い' : mul > 1 ? ' · 前の敗北で敵が強い' : ''}`, 12, mul > 1 ? Css.danger : Css.cyan);
+      if (fleet) {
+        const pos = residentPos(fleet, now);
+        const at = sectorAt(pos.x, pos.y);
+        const t = theaterOf(at.c, at.r);
+        route = t && this.open.has(t) ? findRoute(this.d.at, at) : null;
+        line(`${t ? THEATER_JA[t] : ''} · ${lonLatText(at)}${route ? ` · 燃料 ${routeFuel(route)}` : t && !this.open.has(t) ? ' · まだ開いていない海です' : ''}`, 12, Css.muted);
+      } else line('今日の作戦に勝ちました。次の作戦は明日です', 12, Css.success);
+    }
+    const counts = foundCounts(progress.openSea.found);
+    line(`発見: ${(Object.keys(counts) as Array<keyof typeof counts>).map((k) => `${DISCOVERY_JA[k]} ${counts[k]}`).join(' · ')}`, 12, Css.muted, 10);
+    // The navy's operations, the page with today's first.
+    const rows = chronicleRows(nation, chronicle, now);
+    const bh = IS_PORTRAIT ? 48 : 34;
+    const rowH = IS_PORTRAIT ? 26 : 21;
+    const per = Math.max(1, Math.floor((bottom - bh - 10 - y) / rowH));
+    const pages = Math.max(1, Math.ceil(rows.length / per));
+    if (this.yearPage < 0) this.yearPage = Math.floor(Math.max(0, rows.findIndex((r) => today !== null && r.day === today.day)) / per);
+    this.yearPage = Math.min(this.yearPage, pages - 1);
+    const STATE: Record<IChronicleRow['state'], [string, string]> = { won: ['勝利', Css.success], lost: ['敗北', Css.danger], today: ['今日', Css.gold], missed: ['見送り', Css.muted], ahead: ['', Css.text] };
+    for (const r of rows.slice(this.yearPage * per, this.yearPage * per + per)) {
+      const [word, color] = STATE[r.state];
+      const mark = add(this.add.text(x + w, y, word, textStyle(12, color, { fontStyle: 'bold' })).setOrigin(1, 0));
+      const name = add(this.add.text(x, y, `${operationDate(r.op)}  ${r.op.name}`, textStyle(12, color)));
+      fitText(name, w - mark.width - 8);
+      y += rowH;
+    }
+    const by = bottom - bh / 2;
+    const pw = IS_PORTRAIT ? 90 : 60;
+    if (pages > 1) {
+      add(new UIButton(this, x + pw / 2, by, '‹', () => { this.yearPage = (this.yearPage + pages - 1) % pages; this.drawPanel(); }, { variant: 'secondary', width: pw, height: bh, fontSize: 16 }));
+      add(new UIButton(this, x + w - pw / 2, by, '›', () => { this.yearPage = (this.yearPage + 1) % pages; this.drawPanel(); }, { variant: 'secondary', width: pw, height: bh, fontSize: 16 }));
+    }
+    add(new UIButton(this, x + w / 2, by, '作戦の海へ向かう', () => route && this.choose(route), { variant: route ? 'gold' : 'secondary', width: w - pw * 2 - 20, height: bh, fontSize: IS_PORTRAIT ? 15 : 12 }))
+      .setEnabled(route !== null && route.length > 1);
   }
 
   /**

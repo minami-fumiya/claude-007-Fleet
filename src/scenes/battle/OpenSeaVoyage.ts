@@ -44,6 +44,8 @@ export interface IVoyageHost {
   startAnniversary(id: string): void;
   /** 制海権 (0.0.74): the fuel a sector costs here as a multiple (1 in waters held, more in the enemy's) */
   fuelMulAt?(x: number, y: number): number;
+  /** 発見 (0.0.76): the flagship has come into another sector */
+  enteredSector?(at: ISectorRef): void;
 }
 
 /** A ring on the sea: one of the navy's bases (put in and lie there), a port (supply), an oil field or a mine. */
@@ -219,6 +221,7 @@ export class OpenSeaVoyage {
       this.centre = here;
       this.stream(here);
       this.explored = explore(this.explored, { c: wrapCol(here.c), r: here.r }, EXPLORE_RADIUS);
+      this.host.enteredSector?.({ c: wrapCol(here.c), r: here.r });
     }
     // In one of the navy's open harbours: the fleet can put in (and lie there, 停泊); a port on the sea refills the
     // tank; an oil field or a mine pays as the fleet sails through (0.0.70).
@@ -345,6 +348,16 @@ export class OpenSeaVoyage {
     for (const l of this.loaded) this.unload(l);
     this.loaded = [];
     this.centre = { c: -999, r: -999 };
+  }
+
+  /** A place come by on the way (未知の島・前線基地, 0.0.76): its ring is there at once. */
+  addStop(stop: IVoyageStop): void {
+    if (this.ports.some((p) => p.id === stop.id)) return;
+    this.ports.push(stop);
+    const loaded = this.loaded.find((l) => wrapCol(l.c) === stop.c && l.r === stop.r);
+    if (!loaded) return;
+    this.unload(loaded);
+    this.loaded[this.loaded.indexOf(loaded)] = this.load({ c: loaded.c, r: loaded.r });
   }
 
   /** What the voyage leaves in the save. */

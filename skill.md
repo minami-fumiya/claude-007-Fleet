@@ -214,6 +214,11 @@ The rules are in `CLAUDE.md`「セーブデータを消さない」(the alpha ex
 - Map game coordinates to the canvas bounding box; `?layout=portrait` plus `hasTouch` for the phone UI. Mouse-wheel
   scrolling in a portrait list is not pixel-predictable.
 - Seed `localStorage` with `page.evaluate` and reload to test states like damaged ships quickly.
+- `ProgressStore` keeps the save in memory: writing `localStorage` without a reload changes nothing. Mid-test, go through
+  the game's own modules in the page (`await import('/src/utils/ProgressStore.ts')`, the same instance as the scene's).
+- Close the chart with its own `close()`: stopping the scene leaves the battle under it paused, and the test then passes
+  without the fight ever running. Check something that only moves when the loop does (`battleStartedAt`, the clock).
+- `overflowingTexts` on the sea also lists names drawn at world coordinates (ships, harbours); leave those out.
 
 ## Working in parallel (agents and worktrees)
 - Create the worktrees from the working branch (they once defaulted to an old `main`), give each agent a disjoint

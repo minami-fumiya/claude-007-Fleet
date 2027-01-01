@@ -462,6 +462,10 @@ export interface IOpenSeaProgress {
   returnAt?: ReturnRule;
   /** 哨戒 (0.0.73): enemies the patrols have found lately (the chart shows them for two world hours) */
   sightings?: Array<{ id: string; kind: string; c: number; r: number; at: number }>;
+  /** 発見 (0.0.76): the finds made (DiscoverySystem ids) */
+  found?: string[];
+  /** 世界一周 (0.0.76): the theaters the navy's fleets have entered */
+  theaters?: string[];
 }
 
 export function emptyOpenSea(): IOpenSeaProgress {
@@ -476,7 +480,10 @@ export function parseOpenSea(raw: unknown): IOpenSeaProgress {
   const sightings = Array.isArray(o.sightings)
     ? o.sightings.filter((x) => x && typeof x.id === 'string' && typeof x.kind === 'string' && Number.isFinite(x.c) && Number.isFinite(x.r) && Number.isFinite(x.at)).slice(-40)
     : [];
-  return { ...(sightings.length > 0 ? { sightings } : {}), explored: readExplored(o.explored), sailedPx: num(o.sailedPx), voyages: Math.floor(num(o.voyages)), anchors: parseAnchors(o.anchors), ...(rule ? { returnAt: rule } : {}) };
+  const texts = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string'))] : []);
+  const found = texts(o.found);
+  const theaters = texts(o.theaters);
+  return { ...(sightings.length > 0 ? { sightings } : {}), ...(found.length > 0 ? { found } : {}), ...(theaters.length > 0 ? { theaters } : {}), explored: readExplored(o.explored), sailedPx: num(o.sailedPx), voyages: Math.floor(num(o.voyages)), anchors: parseAnchors(o.anchors), ...(rule ? { returnAt: rule } : {}) };
 }
 
 /** Sectors sailed, for the record and the medals. */
