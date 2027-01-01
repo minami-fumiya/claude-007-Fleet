@@ -104,6 +104,8 @@ import { IProgress, loadProgress, loadSave, saveProgress, walletOf, withProgress
 import { addGold, battleGold, GOLD_SCENARIO_FIRST } from '@/systems/GoldSystem';
 import { afterBattle, resourceReward, spotWon, worldEnemyFleet, CONTROL_ENEMY_MUL, CONTROL_REWARD_MUL, emptyWorld, endVoyage, FORT_GOLD, FORT_NATION, FORT_REWARD, fortDanger, HISTORIC_GOLD, mustReturn, PORT_REPAIR, PATROL_ARRIVE_SEC, takeFort, winHistoric, winInRing, worldEnemyScale, worldGold, worldReward } from '@/systems/WorldSystem';
 import { HAZARD_LABEL, hazardPlan, IHazard, inHazard, isSweeper, LANDING_DAMAGE, landingDue, mineChance, MINE_DAMAGE, netSpeedMul, placeHazards, sweep } from '@/systems/HazardSystem';
+import { carryMul, chronicleOf, eventResident, IChronicleDay, isEventId, operationDate, operationOfId, overturned, settleOperation, winAnniversaryAtSea } from '@/systems/ChronicleSystem';
+import { discoveriesNear, enterTheater, islandPlaces, searchWreck } from '@/systems/DiscoverySystem';
 import { ANNIVERSARY_GOLD, ANNIVERSARY_PLACES, anniversariesOn, anniversaryKey, anniversaryRewardMul, fleetKeepsRule, IAnniversary, SPECIAL_ENEMY_SCALE, SPECIAL_GOLD, specialReward, specialState, weeklyArea, weeklyRule, winAnniversary, winSpecial } from '@/systems/SpecialOpsSystem';
 import { awardEarnedMedals } from '@/utils/MedalContext';
 import { newlyUnlocked, nationLocks } from '@/systems/NationUnlock';
@@ -119,9 +121,9 @@ import campaignData from '@/data/campaign.json';
 import type { ICampaignArea, ICampaignData } from '@/types/Campaign';
 import { campaignSide, enemyNationFor, enemyShips, firstSReward, isUnlocked, recordClear, theatersFor, TRAINING_SCALE } from '@/systems/CampaignSystem';
 import { addBattle, addGiantBattle } from '@/systems/ShipRecordSystem';
-import { COUNTER_HOURS, counterTargets, countSortie, defenseReward, emptySeaControl, retakeArea, settleDefense } from '@/systems/SeaControlSystem';
+import { withOutpost, COUNTER_HOURS, counterTargets, countSortie, defenseReward, emptySeaControl, retakeArea, settleDefense } from '@/systems/SeaControlSystem';
 import { CONTROL_SAFE, controlWord, fuelMul, regionAt, regionAtPx, regionOfArea } from '@/systems/SeaRegionSystem';
-import { areaAirEffect, counterId, isCounterId, navyControl, planCounter, portDown, SUPPLIED_FUEL_MUL, SUPPLIED_REPAIR_BONUS, suppliedRegions, sweptArea, wasStruck, withAreaEvent, withRegionEvent } from '@/utils/SeaControlView';
+import { controlAtPx, areaAirEffect, counterId, isCounterId, navyControl, planCounter, portDown, SUPPLIED_FUEL_MUL, SUPPLIED_REPAIR_BONUS, suppliedRegions, sweptArea, wasStruck, withAreaEvent, withRegionEvent } from '@/utils/SeaControlView';
 import { PORT_DOWN_MUL, STRUCK_MUL } from '@/systems/AirControlSystem';
 import { worldResidents } from '@/utils/FleetOrderRunner';
 import { noteEnemies, PX_PER_NM, recordBattle } from '@/systems/RecordSystem';
@@ -2182,7 +2184,11 @@ export class BattleScene extends Phaser.Scene {
       startDrill: (kind) => this.startDrill(kind),
       startAnniversary: (id) => this.startAnniversary(id),
       fuelMulAt: (x, y) => this.fuelMulAt(x, y),
+      enteredSector: (at) => this.enteredSector(at),
     }, nation, loadProgress().openSea, this.voyagePorts(), this.battleData?.openSeaFuel ?? placeFuel(loadProgress().openSea.anchors, this.battleData?.openSeaFrom ?? homeAnchor(nation)));
+    // 史実の年表 (0.0.76): the navy's chronicle begins with its first voyage.
+    const begun = loadProgress();
+    if (!begun.chronicle) saveProgress({ ...begun, chronicle: chronicleOf(undefined, Date.now()) });
     // 画面の外の艦隊 (0.0.72): the fleets under orders are brought up to now as the voyage begins.
     this.runOrders();
     this.voyage.buildUi(minimapBottom);
@@ -2268,8 +2274,8 @@ export class BattleScene extends Phaser.Scene {
         seen.set(r.id, { ...sectorAt(pos.x, pos.y), kind: r.kind });
       }
     }
-    // 反攻艦隊 (0.0.74): the counterattack is known wherever it is.
-    for (const r of this.residentList()) if (r.kind === 'counter' && !spotWon(world, r.id)) {
+    // 反攻艦隊 (0.0.74): the counterattack is known wherever it is; so is the day's historical operation (0.0.76).
+    for (const r of this.residentList()) if ((r.kind === 'counter' || r.kind === 'event') && !this.seaWon.has(r.id) && !spotWon(world, r.id)) {
       const at = residentPos(r, now);
       seen.set(r.id, { ...sectorAt(at.x, at.y), kind: r.kind });
     }
@@ -2533,9 +2539,15 @@ export class BattleScene extends Phaser.Scene {
     const now = Date.now();
     const world0 = loadProgress().world;
     for (const place of seaPlaces(this.playerNation)) {
-      if ((place.kind !== 'convoy' && place.kind !== 'fort') || this.seaWon.has(place.id) || !placeReady(world0, place, this.playerNation, now)) continue;
+      if (place.kind !== 'convoy' && place.kind !== 'fort') continue;
+      const ready = !this.seaWon.has(place.id) && placeReady(world0, place, this.playerNation, now);
+      if (!ready && place.kind === 'convoy') continue;
       const px = this.nearX((place.c + 0.5) * SECTOR_PX);
       if (Math.hypot(this.flagship.x - px, this.flagship.y - (place.r + 0.5) * SECTOR_PX) < PLACE_FIGHT_RANGE) {
+        if (!ready) {
+          this.landOnFort(place);
+          continue;
+        }
         this.startPlaceFight(place, { x: px, y: (place.r + 0.5) * SECTOR_PX });
         return;
       }
@@ -2571,7 +2583,8 @@ export class BattleScene extends Phaser.Scene {
         return;
       }
       // The counterattack (0.0.74) sails right up to its area: it is met there too.
-      if (harbour && r.kind !== 'counter') continue;
+      // 史実の作戦 (0.0.76): its fleet is met anywhere but right off the navy's own bases.
+      if (r.kind === 'event' ? this.offOwnBase(here) : harbour && r.kind !== 'counter') continue;
       this.startResident(r, pos);
       return;
     }
@@ -2587,9 +2600,79 @@ export class BattleScene extends Phaser.Scene {
     if (day !== this.residentsDay || now - this.residentsAt > 10_000) {
       this.residentsDay = day;
       this.residentsAt = now;
-      this.residents = worldResidents(loadProgress(), [...this.seaTheaters()], now, this.giantSeas());
+      const progress = loadProgress();
+      const event = eventResident(this.playerNation, chronicleOf(progress.chronicle, now), now);
+      this.residents = [...worldResidents(progress, [...this.seaTheaters()], now, this.giantSeas()), ...(event ? [event] : [])];
     }
     return this.residents;
+  }
+
+  /** Within RESIDENT_CLEAR of one of the navy's own open bases. */
+  private offOwnBase(here: { c: number; r: number }): boolean {
+    return openBases(loadProgress()).some((b) => {
+      const s = WORLD_MAP.bases[b.id];
+      return s && colGap(s.c, here.c) < RESIDENT_CLEAR && Math.abs(s.r - here.r) < RESIDENT_CLEAR;
+    });
+  }
+
+  /** 史実の作戦 (0.0.76): the day's operation and the fleet the enemy sails it with (the scenario's own, or its own list). */
+  private eventFleet(id: string): { d: IChronicleDay; ships: IShipData[]; mul: number } | null {
+    const now = Date.now();
+    const chronicle = chronicleOf(loadProgress().chronicle, now);
+    const d = operationOfId(this.playerNation, chronicle, id, now);
+    if (!d) return null;
+    const registry = DataLoader.getRegistry(this);
+    const sc = d.op.scenario ? DataLoader.getScenarios(this).find((s) => s.id === d.op.scenario) : undefined;
+    const force = sc ? [sc.forces.A, sc.forces.B].find((f) => f.nation === d.foe) : undefined;
+    const listed = (force?.ships ?? d.op.ships?.[d.foe] ?? []).map((x) => registry.byId(x)).filter((s): s is IShipData => s !== undefined);
+    return { d, ships: listed.length > 0 ? listed : worldEnemyFleet(registry.byNation(d.foe), { id, danger: d.danger }), mul: carryMul(chronicle, d.day) };
+  }
+
+  /**
+   * 世界一周と発見 (0.0.76): the theater come into is kept, and what lies within sight is found — a wreck's plans or
+   * part, an island (a place to load from now on), a captain adrift.
+   */
+  private enteredSector(at: { c: number; r: number }): void {
+    const before = loadProgress();
+    let p = { ...before, openSea: enterTheater(before.openSea, at) };
+    const notes: string[] = [];
+    const now = Date.now();
+    // In a fight nothing is searched: it is still there the next time round.
+    for (const d of this.engagement ? [] : discoveriesNear(this.playerNation, at, p.openSea.found ?? [])) {
+      p = withQuestEvents({ ...p, openSea: { ...p.openSea, found: [...(p.openSea.found ?? []), d.id] } }, [['discovery', 1]], now);
+      if (d.kind === 'wreck') {
+        const all = (Object.values(Nation) as Nation[]).flatMap((n) => DataLoader.getRegistry(this).byNation(n));
+        const got = searchWreck(p, d, all, DataLoader.getUpgrades(this));
+        p = withQuestEvents(got.progress, [['foreignFragment', got.plan ? 1 : 0], ['partDrop', got.part ? 1 : 0]], now);
+        notes.push(`沈没船を見つけました: ${got.note}`);
+      } else if (d.kind === 'castaway') {
+        const roster = DataLoader.getRegistry(this).byNation(p.nation);
+        const classes = ownedIds(p, roster).map((id) => roster.find((s) => s.id === id)?.shipClass).filter((c): c is ShipClass => c !== undefined);
+        const rec = recruitCaptains(p, 1, classes);
+        p = withQuestEvents(rec.progress, [['captainJoin', rec.joined.length]], now);
+        notes.push(rec.joined.length > 0 ? `遭難した艦長を助けました: ${rec.joined.map((c) => c.name).join('・')}が加わります` : rec.books > 0 ? '遭難した乗員を助けました: 艦長教本 +1' : '遭難した乗員を助けました');
+      } else {
+        const isle = islandPlaces(this.playerNation, [d.id])[0];
+        if (!isle) continue;
+        this.voyage?.addStop({ id: isle.id, name: isle.name, kind: isle.kind as 'oil' | 'mine', c: isle.c, r: isle.r });
+        notes.push(`${isle.name}を見つけました: 輪の中を通ると ${formatResources(placeReward(isle, this.playerNation))} を積み込めます (1 時間に 1 回)`);
+      }
+    }
+    if (p.openSea === before.openSea) return;
+    saveProgress(p);
+    if (notes.length > 0) this.seaNote(notes.join('\n'), 6000);
+  }
+
+  /** 前線基地 (0.0.76): a stronghold taken this week whose island can be landed on, now that the navy holds its sea. */
+  private landOnFort(place: ReturnType<typeof seaPlaces>[number]): void {
+    const p = loadProgress();
+    const sea = p.sea ?? emptySeaControl();
+    if ((sea.outposts ?? []).includes(place.id)) return;
+    const control = controlAtPx(p, (place.c + 0.5) * SECTOR_PX, (place.r + 0.5) * SECTOR_PX, Date.now())?.control ?? 0;
+    if (control < CONTROL_SAFE) return;
+    saveProgress({ ...p, sea: withOutpost(sea, place.id) });
+    this.voyage?.addStop({ id: `outpost:${place.id}`, name: `${place.name}の前線基地`, kind: 'port', c: place.c, r: place.r });
+    this.seaNote(`${place.name}に上陸し、前線基地を置きました (補給線の起点・燃料と応急修理)`, 6000);
   }
 
   /** 制海権 (0.0.74): the control of each region of the navy's seas, reckoned again every ten seconds. */
@@ -2796,12 +2879,14 @@ export class BattleScene extends Phaser.Scene {
   private startResident(r: IResident, pos: IResidentPos): void {
     const registry = DataLoader.getRegistry(this);
     const theater = (campaignData as ICampaignData).theaters.find((t) => t.id === r.theater);
-    const nation = (theater?.opponents?.[this.playerNation] ?? FORT_NATION[this.playerNation] ?? Nation.USN) as Nation;
+    // 史実の作戦 (0.0.76): the operation's own fleet, weaker or stronger for how the last one ended.
+    const event = r.kind === 'event' ? this.eventFleet(r.id) : null;
+    const nation = event?.d.foe ?? ((theater?.opponents?.[this.playerNation] ?? FORT_NATION[this.playerNation] ?? Nation.USN) as Nation);
     // 対艦攻撃 (0.0.75): a fleet struck from the air comes in weaker.
     const struck = wasStruck(loadProgress(), r.id);
-    const mods: IShipModifiers = { ...NO_MODIFIERS, ...scaleModifiers(worldEnemyScale(r.danger) * (struck ? STRUCK_MUL : 1)) };
+    const mods: IShipModifiers = { ...NO_MODIFIERS, ...scaleModifiers(worldEnemyScale(r.danger) * (struck ? STRUCK_MUL : 1) * (event?.mul ?? 1)) };
     const at = { x: this.nearX(pos.x), y: pos.y };
-    const warships = worldEnemyFleet(registry.byNation(nation), { id: r.id, danger: r.danger });
+    const warships = event?.ships ?? worldEnemyFleet(registry.byNation(nation), { id: r.id, danger: r.danger });
     if (warships.length === 0) {
       this.seaWon.add(r.id);
       return;
@@ -2828,8 +2913,8 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     const counter = r.kind === 'counter';
-    const title = counter ? `敵の反攻艦隊 (危険度 ${r.danger})` : convoy ? `敵の船団 (危険度 ${r.danger})` : `敵の巡回艦隊 (危険度 ${r.danger})${flee ? ' — 逃げ出した' : ''}`;
-    const goalText = counter ? '全艦を沈めると反攻を退けられる' : convoy ? '逃げる船団と護衛を沈めると積荷が入る' : flee ? '逃げ切られる前に沈める' : '全艦を沈めると勝利';
+    const title = event ? `史実の作戦: ${event.d.op.name} (${operationDate(event.d.op)}・危険度 ${r.danger})` : counter ? `敵の反攻艦隊 (危険度 ${r.danger})` : convoy ? `敵の船団 (危険度 ${r.danger})` : `敵の巡回艦隊 (危険度 ${r.danger})${flee ? ' — 逃げ出した' : ''}`;
+    const goalText = event ? '全艦を沈めると作戦に勝利' : counter ? '全艦を沈めると反攻を退けられる' : convoy ? '逃げる船団と護衛を沈めると積荷が入る' : flee ? '逃げ切られる前に沈める' : '全艦を沈めると勝利';
     this.beginSeaFight({ kind: 'encounter', spotId: r.id, danger: r.danger, resident: r.kind, flee, convoy: false, ...at }, title, nation, goalText);
     this.callFriends(at);
   }
@@ -2987,10 +3072,30 @@ export class BattleScene extends Phaser.Scene {
     const eng = this.engagement;
     if (!eng || !this.battleData) return;
     const keep = this.battleData;
-    this.battleData = { ...keep, ...(eng.kind === 'area' ? { areaId: eng.areaId, ...(eng.sw ? { swArea: true } : {}), ...(eng.special ? { special: true } : {}) } : eng.drill ? {} : { world: { spotId: eng.spotId, danger: eng.danger, fort: eng.fort, convoy: eng.convoy, raid: eng.resident === 'convoy', chase: eng.resident === 'patrol' && eng.flee === true, ally: eng.ally } }) };
+    this.battleData = { ...keep, ...(eng.kind === 'area' ? { areaId: eng.areaId, ...(eng.sw ? { swArea: true } : {}), ...(eng.special ? { special: true } : {}) } : eng.drill ? {} : { world: { spotId: eng.spotId, danger: eng.danger, fort: eng.fort, convoy: eng.convoy, raid: eng.resident === 'convoy', chase: eng.resident === 'patrol' && eng.flee === true, historic: eng.resident === 'event', ally: eng.ally } }) };
     this.settlingInPlace = true;
     this.triggerGameOver(victory);
     this.battleData = keep;
+  }
+
+  /**
+   * 史実の作戦 (0.0.76): how it ended goes into the chronicle (the next operation's enemy is weaker or stronger for it);
+   * the anniversary's battle pays its yearly gold here too.
+   */
+  private settleEvent(progress: ReturnType<typeof loadProgress>, id: string, victory: boolean, now: number): { progress: ReturnType<typeof loadProgress>; line: string } {
+    const before = chronicleOf(progress.chronicle, now);
+    const d = operationOfId(this.playerNation, before, id, now);
+    if (!d) return { progress, line: '' };
+    const done = settleOperation(before, id, victory);
+    const turned = victory && overturned(d);
+    let next = withQuestEvents({ ...progress, chronicle: done.chronicle }, [['chronicleDone', done.first ? 1 : 0], ['chronicleOverturn', turned ? 1 : 0]], now);
+    let line = `  ·  史実の作戦「${d.op.name}」${victory ? (turned ? ': 史実を覆しました' : 'に勝利') : 'に敗北'}。次の作戦の敵が${victory ? '弱く' : '強く'}なります`;
+    const marked = victory && d.anniversary ? winAnniversaryAtSea(next.specialOps, d.anniversary, now) : null;
+    if (marked && d.anniversary) {
+      next = withQuestEvents({ ...next, specialOps: marked, wallet: addGold(walletOf(next), ANNIVERSARY_GOLD) }, [['anniversaryWin', 1]], now);
+      line += `  ·  記念日 (${d.anniversary.name}) ゴールド ${ANNIVERSARY_GOLD}`;
+    }
+    return { progress: next, line };
   }
 
   /** A fight that ends with no settlement (住人, 0.0.72): the enemy got away before a ship was lost on either side. */
@@ -3017,6 +3122,8 @@ export class BattleScene extends Phaser.Scene {
     this.gameOver = false;
     this.engagement = null;
     if (eng?.kind === 'encounter' && victory) this.seaWon.add(eng.spotId);
+    // The residents are drawn again at once: what was beaten is gone from the chart too.
+    this.residentsAt = 0;
     for (const e of this.enemies) if (e.active) e.destroy();
     this.enemies.length = 0;
     this.aiSystems.length = 0;
@@ -3273,7 +3380,9 @@ export class BattleScene extends Phaser.Scene {
       const p = seaPlaces(progress.nation).find((x) => x.id === id);
       return p ? [{ id: `outpost:${id}`, name: `${p.name}の前線基地`, kind: 'port' as const, c: p.c, r: p.r }] : [];
     });
-    return [...bases, ...stops, ...drills, ...specials, ...annivs, ...outposts];
+    // 未知の島 (0.0.76): the islands found.
+    const isles: IVoyageStop[] = islandPlaces(progress.nation, progress.openSea.found).map((p) => ({ id: p.id, name: p.name, kind: p.kind as 'oil' | 'mine', c: p.c, r: p.r }));
+    return [...bases, ...stops, ...drills, ...specials, ...annivs, ...outposts, ...isles];
   }
 
   /**
@@ -3334,7 +3443,7 @@ export class BattleScene extends Phaser.Scene {
 
   /** An oil field or a mine sailed through (0.0.70): its resources, once a game hour. */
   private passResource(id: string): void {
-    const place = seaPlaces(this.playerNation).find((p) => p.id === id);
+    const place = [...seaPlaces(this.playerNation), ...islandPlaces(this.playerNation, loadProgress().openSea.found)].find((p) => p.id === id);
     if (!place || this.engagement) return;
     const now = Date.now();
     const progress = loadProgress();
@@ -4444,6 +4553,11 @@ export class BattleScene extends Phaser.Scene {
           line += `  ·  反攻艦隊を撃退: ${target.name}の制海権を守りました (${formatResources(reward)})`;
         }
       }
+      if (isEventId(w.spotId)) {
+        const ev = this.settleEvent(progress, w.spotId, victory, now);
+        progress = ev.progress;
+        line += ev.line;
+      }
       if (victory) {
         // 制海権 (#65 第 3 段階): a ring the navy holds pays more; every win counts towards holding it.
         const base = worldReward(w.danger);
@@ -4486,12 +4600,18 @@ export class BattleScene extends Phaser.Scene {
           const g2 = gainResources(progress.resources, FORT_REWARD, holdCap(progress.facilities));
           progress = withQuestEvents({ ...progress, resources: g2.resources, wallet: addGold(walletOf(progress), FORT_GOLD), ledger: recordLedger(recordLedger(progress.ledger, 'battle', addResources(FORT_REWARD, g2.lost, -1), now), 'overflow', g2.lost, now) }, [['fortTaken', 1]], now);
           lost = addResources(lost, g2.lost);
-          line += `  ·  要塞を攻略: ${formatResources(FORT_REWARD)}・ゴールド ${FORT_GOLD} (今週はまわりの敵が弱くなる)`;
+          line += `  ·  要塞を攻略: ${formatResources(FORT_REWARD)}・ゴールド ${FORT_GOLD}`;
           // 前線基地 (0.0.75): the island taken holds a forward base from now on (supply, fuel and a patch-up).
           const sea0 = progress.sea ?? emptySeaControl();
           if (!(sea0.outposts ?? []).includes(w.spotId)) {
-            progress = { ...progress, sea: { ...sea0, outposts: [...(sea0.outposts ?? []), w.spotId] } };
-            line += '  ·  島に前線基地を置きました (補給線の起点・燃料と応急修理)';
+            // 上陸 (0.0.76): only where the navy holds the sea; else the island can be landed on later this week.
+            const at = seaPlaces(this.playerNation).find((x) => x.id === w.spotId);
+            const control = at ? controlAtPx(progress, (at.c + 0.5) * SECTOR_PX, (at.r + 0.5) * SECTOR_PX, now)?.control ?? 0 : 0;
+            if (control >= CONTROL_SAFE) {
+              progress = { ...progress, sea: withOutpost(sea0, w.spotId) };
+              if (at) this.voyage?.addStop({ id: `outpost:${at.id}`, name: `${at.name}の前線基地`, kind: 'port', c: at.c, r: at.r });
+              line += '  ·  島に前線基地を置きました (補給線の起点・燃料と応急修理)';
+            } else line += `  ·  制海権が ${control}% なので上陸は見送り (今週のうちに ${CONTROL_SAFE}% 以上にして近づくと、前線基地を置けます)`;
           }
         }
       }

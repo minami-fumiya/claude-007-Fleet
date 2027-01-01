@@ -2608,3 +2608,83 @@ test('制空権と補給線 (0.0.75): the chart colours the sky and the supply; 
   await page.screenshot({ path: info.outputPath('air-ops.png') });
   expect(errors).toEqual([]);
 });
+
+test('史実の年表と発見 (0.0.76): the day\'s operation sails the sea, is fought and settles; a find and a stronghold\'s landing (#445 #50)', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const layout = info.project.metadata.layout as string;
+  const errors = await boot(page, layout, { ...SAVE, version: 23, seenHelp: [...SCREENS, 'OpenSeaChartScene'] });
+  type G = { game: Phaser.Game };
+  type R = { id: string; kind: string; path: Array<{ c: number; r: number }> };
+  await open(page, 'BattleScene', { openSea: true, mapKey: 'open-sea' });
+  await page.waitForTimeout(2000);
+  type Saved = { nations: Record<string, { chronicle?: { start: number; results: Record<string, string> }; openSea: { found?: string[]; theaters?: string[] } }> };
+  const ijn = (): Promise<Saved['nations'][string]> => page.evaluate(() => (JSON.parse(localStorage.getItem('ww2fleet.progress.v2') ?? '{}') as Saved).nations.IJN);
+  expect((await ijn()).chronicle?.start).toBeGreaterThan(0);
+  await page.evaluate(() => ((window as unknown as G).game.scene.getScene('BattleScene') as unknown as { openChart(): void }).openChart());
+  await page.waitForFunction(() => (window as unknown as G).game.scene.getScene('OpenSeaChartScene')?.sys.settings.active === true);
+  const shown = await page.evaluate(() => {
+    const c = (window as unknown as G).game.scene.getScene('OpenSeaChartScene') as unknown as { yearMode: boolean; drawPanel(): void; layer: Phaser.GameObjects.GameObject[] };
+    c.yearMode = true;
+    c.drawPanel();
+    return c.layer.map((o) => (o as Phaser.GameObjects.Text).text).filter(Boolean).join('\n');
+  });
+  expect(shown).toContain('今日の作戦');
+  expect(shown).toContain('発見:');
+  await page.waitForTimeout(300);
+  expect(await overflowingTexts(page, 'OpenSeaChartScene'), `chronicle (${layout})`).toEqual([]);
+  expect(await overlappingTexts(page, 'OpenSeaChartScene'), `chronicle overlaps (${layout})`).toEqual([]);
+  await page.screenshot({ path: info.outputPath('chronicle.png') });
+  await page.evaluate(() => ((window as unknown as G).game.scene.getScene('OpenSeaChartScene') as unknown as { close(): void }).close());
+  // The day's operation fought where the fleet is, and won.
+  const spot = await page.evaluate(() => {
+    const b = (window as unknown as G).game.scene.getScene('BattleScene') as unknown as { residentList(): R[]; startResident(r: R, pos: { x: number; y: number; heading: number }): void; engagement: { spotId?: string } | null; enemies: unknown[]; flagship: { x: number; y: number } };
+    const r = b.residentList().find((x) => x.kind === 'event')!;
+    b.startResident(r, { x: b.flagship.x + 1500, y: b.flagship.y, heading: 270 });
+    return b.enemies.length > 0 ? b.engagement?.spotId ?? '' : 'no enemy';
+  });
+  expect(spot).toMatch(/^event:/);
+  // The fight runs: the enemy is there, still fighting, after some seconds of the battle's own loop.
+  await page.waitForTimeout(3000);
+  expect(await page.evaluate(() => {
+    const b = (window as unknown as G).game.scene.getScene('BattleScene') as unknown as { engagement: { spotId?: string } | null; enemies: Array<{ isAlive: boolean }>; battleStartedAt: number };
+    return { spot: b.engagement?.spotId, alive: b.enemies.some((e) => e.isAlive), started: b.battleStartedAt >= 0 };
+  })).toEqual({ spot, alive: true, started: true });
+  await page.screenshot({ path: info.outputPath('operation.png') });
+  await page.evaluate(() => ((window as unknown as G).game.scene.getScene('BattleScene') as unknown as { settleSeaFight(v: boolean): void }).settleSeaFight(true));
+  const fought = await ijn();
+  expect(Object.values(fought.chronicle?.results ?? {})).toEqual(['won']);
+  expect(await page.evaluate(() => ((window as unknown as G).game.scene.getScene('BattleScene') as unknown as { residentList(): R[] }).residentList().some((x) => x.kind === 'event'))).toBe(false);
+  // A find: the flagship's sector moved onto one it has not made yet.
+  await page.evaluate(() => {
+    const b = (window as unknown as G).game.scene.getScene('BattleScene') as unknown as { engagement: unknown; enteredSector(at: { c: number; r: number }): void };
+    b.engagement = null;
+    for (let r = 40; r < 90; r++) for (let c = 190; c < 240; c += 3) b.enteredSector({ c, r });
+  });
+  const after = await ijn();
+  expect(after.openSea.theaters?.length).toBeGreaterThan(0);
+  expect(new Set((after.openSea.found ?? []).map((x) => x.split(':')[0])).size).toBe(3);
+  // A stronghold taken, the sea not held: no landing. Held by recent wins: the forward base is placed.
+  const landed = await page.evaluate(async () => {
+    const view = await import('/src/utils/SeaControlView.ts' as string) as { withRegionEvent(p: unknown, x: number, y: number, kind: string, now: number): { sea: unknown } };
+    const b = (window as unknown as G).game.scene.getScene('BattleScene') as unknown as { landOnFort(p: { id: string; name: string; c: number; r: number }): void };
+    const key = 'ww2fleet.progress.v2';
+    const outposts = (): string[] => (JSON.parse(localStorage.getItem(key)!) as { nations: { IJN: { sea?: { outposts?: string[] } } } }).nations.IJN.sea?.outposts ?? [];
+    const places = await import('/src/systems/SeaPlaceSystem.ts' as string) as { seaPlaces(n: string): Array<{ id: string; name: string; kind: string; c: number; r: number }> };
+    const isle = places.seaPlaces('IJN').find((p) => p.kind === 'fort')!;
+    b.landOnFort(isle);
+    const before = outposts().includes(isle.id);
+    const store = await import('/src/utils/ProgressStore.ts' as string) as { loadProgress(): { sea?: unknown }; saveProgress(p: unknown): void };
+    let p = store.loadProgress();
+    for (let i = 0; i < 5; i++) p = { ...p, sea: view.withRegionEvent(p, (isle.c + 0.5) * 3200, (isle.r + 0.5) * 3200, 'win', Date.now()).sea };
+    store.saveProgress(p);
+    b.landOnFort(isle);
+    return { before, after: outposts().includes(isle.id) };
+  });
+  expect(landed).toEqual({ before: false, after: true });
+  await page.waitForTimeout(300);
+  // Names on the sea itself (a ship, a harbour) lie at the world's own coordinates: only the screen's texts count.
+  const onScreen = (await overflowingTexts(page, 'BattleScene')).filter((t) => !/\(\d{5,}\.\./.test(t));
+  expect(onScreen, `finds (${layout})`).toEqual([]);
+  await page.screenshot({ path: info.outputPath('finds.png') });
+  expect(errors).toEqual([]);
+});

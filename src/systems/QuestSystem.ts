@@ -117,6 +117,8 @@ export const QUEST_EVENTS = [
   'dutyRaid', 'counterRepel', 'interceptWin', 'mineLaid', 'seaSwept', 'trainHours', 'escortHours',
   // 0.0.75 (#445): 制空権 — enemies found by air recon, ships struck from the air, harbours struck
   'airRecon', 'airStrike', 'portStrike',
+  // 0.0.76 (#445 #50): operations of the chronicle fought to an end, those won against history, finds on the sea
+  'chronicleDone', 'chronicleOverturn', 'discovery',
 ] as const;
 
 export type QuestEvent = (typeof QUEST_EVENTS)[number];

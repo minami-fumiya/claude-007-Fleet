@@ -12,8 +12,11 @@ import {
 } from '@/systems/OpenSeaSystem';
 import { WORLD_HOUR_MS, worldHours } from '@/systems/WorldClock';
 
-/** 0.0.74: `counter` — an enemy counterattack sailing for a sea the navy holds */
-export type ResidentKind = 'patrol' | 'convoy' | 'friend' | 'superweapon' | 'counter';
+/**
+ * 0.0.74: `counter` — an enemy counterattack sailing for a sea the navy holds; 0.0.76: `event` — the enemy's fleet of the
+ * day's historical operation, up and down its route
+ */
+export type ResidentKind = 'patrol' | 'convoy' | 'friend' | 'superweapon' | 'counter' | 'event';
 
 export interface IResident {
   /** `<day>:<kind>:<theater>:<n>` — the day first, so a sinking is kept for the day only (WorldSystem's spots) */
@@ -44,7 +47,7 @@ export interface IGiantSea {
 export const RESIDENT_DAY_HOURS = 24;
 /** Residents close enough to the fleet to be drawn and watched at once (重さの目安). */
 export const MAX_NEAR = 60;
-export const SPEED: Record<ResidentKind, number> = { patrol: 4, convoy: 3, friend: 4, superweapon: 2, counter: 4 };
+export const SPEED: Record<ResidentKind, number> = { patrol: 4, convoy: 3, friend: 4, superweapon: 2, counter: 4, event: 2 };
 /** Residents a sea sector, by kind (an enemy patrol every ~85 sectors: a fleet meets about as many as the 0.0.69 groups). */
 export const PATROL_DENSITY = 0.012;
 export const CONVOY_DENSITY = 0.0024;
@@ -228,7 +231,7 @@ export function residentsFor(nation: string, theaters: readonly string[], day: n
 /** The full path a resident sails round: a loop closes on its start, a run comes back the same way. */
 function legs(r: IResident): ISectorRef[] {
   if (r.kind === 'counter') return r.path;
-  return r.kind === 'convoy' ? [...r.path, ...r.path.slice(0, -1).reverse()] : [...r.path, r.path[0]];
+  return r.kind === 'convoy' || r.kind === 'event' ? [...r.path, ...r.path.slice(0, -1).reverse()] : [...r.path, r.path[0]];
 }
 
 export function pathLength(r: IResident): number {
@@ -249,7 +252,8 @@ export interface IResidentPos {
 export function residentPos(r: IResident, now: number): IResidentPos {
   const pts = legs(r);
   const total = pathLength(r);
-  const hours = worldHours(now) - residentDay(now) * RESIDENT_DAY_HOURS;
+  // 史実の年表 (0.0.76): the same fleet all the game day, so its clock does not start again with the world's day.
+  const hours = r.kind === 'event' ? worldHours(now) : worldHours(now) - residentDay(now) * RESIDENT_DAY_HOURS;
   // 反攻 (0.0.74): gathered at its start, then along its way once, then at its end.
   let d = r.sailAt !== undefined
     ? Math.max(0, Math.min(total, ((now - r.sailAt) / WORLD_HOUR_MS) * r.speed))
@@ -283,7 +287,7 @@ export function residentsNear(list: readonly IResident[], at: { x: number; y: nu
   for (const r of list) {
     // A cheap first cut on the path's first sector (a patrol keeps within PATROL_REACH of it; a run within 30).
     const s = r.path[0];
-    const far = r.kind === 'counter' ? 200 : r.kind === 'convoy' ? 32 : PATROL_REACH + 2;
+    const far = r.kind === 'counter' || r.kind === 'event' ? 200 : r.kind === 'convoy' ? 32 : PATROL_REACH + 2;
     if (colGap(s.c, Math.floor(at.x / SECTOR_PX)) > far + range / SECTOR_PX || Math.abs(s.r - at.y / SECTOR_PX) > far + range / SECTOR_PX) continue;
     const pos = residentPos(r, now);
     const dist = worldGap(pos, at);
@@ -295,8 +299,8 @@ export function residentsNear(list: readonly IResident[], at: { x: number; y: nu
 /** On meeting: an enemy patrol much weaker than the fleet runs; a convoy always runs; otherwise it closes. */
 export function meetResponse(kind: ResidentKind, enemyPower: number, playerPower: number): 'chase' | 'flee' {
   if (kind === 'convoy') return 'flee';
-  // 反攻艦隊 (0.0.74): it is set on its target and never runs.
-  if (kind === 'counter') return 'chase';
+  // 反攻艦隊 (0.0.74): it is set on its target and never runs; nor does an operation's fleet (0.0.76).
+  if (kind === 'counter' || kind === 'event') return 'chase';
   return enemyPower < playerPower * FLEE_BELOW ? 'flee' : 'chase';
 }
 

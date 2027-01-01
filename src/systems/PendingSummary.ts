@@ -8,6 +8,7 @@ import { rankOf } from './RankSystem';
 import campaignData from '@/data/campaign.json';
 import type { ICampaignData } from '@/types/Campaign';
 import { theatersFor } from './CampaignSystem';
+import { eventResident } from './ChronicleSystem';
 import { anniversariesOn, anniversaryKey, specialState, weeklyArea } from './SpecialOpsSystem';
 
 /**
@@ -16,7 +17,7 @@ import { anniversariesOn, anniversaryKey, specialState, weeklyArea } from './Spe
  * empty docks and a base ready to be built (captain books left the strip in 0.0.40, #303: the captain screen shows them).
  */
 
-export type PendingId = 'quests' | 'sweeps' | 'docks' | 'baseWork' | 'expeditions' | 'focus' | 'counter' | 'focusDone' | 'special' | 'anniversary';
+export type PendingId = 'quests' | 'sweeps' | 'docks' | 'baseWork' | 'expeditions' | 'focus' | 'counter' | 'focusDone' | 'special' | 'anniversary' | 'chronicle';
 
 export interface IPendingItem {
   id: PendingId;
@@ -51,6 +52,8 @@ export function pendingSummary(progress: IProgress, now: number, freeDocks: numb
     // 特別海域 (#416): this week's sea, not yet won; 記念日: today's battle, not yet won this year.
     { id: 'special', label: '特別海域', count: special && specialState(progress.specialOps, special, now) === 'open' ? 1 : 0, scene: SceneKeys.CAMPAIGN, data: special ? { areaId: special.id } : undefined },
     { id: 'anniversary', label: '記念日', count: anniversariesOn(now).filter((a) => a.scenario && a.nations.includes(progress.nation) && !(progress.specialOps?.anniversaries ?? []).includes(anniversaryKey(a, now))).length, scene: SceneKeys.SCENARIO },
+    // 史実の作戦 (0.0.76): today's operation of the chronicle, not yet won (once the chronicle has begun).
+    { id: 'chronicle', label: '史実の作戦', count: progress.chronicle && eventResident(progress.nation, progress.chronicle, now) ? 1 : 0, scene: SceneKeys.FLEET_BUILDER, data: { sea: true } },
     // 国家方針 (#49): none under way while one could start.
     { id: 'focus', label: '方針', count: focusReady(progress), scene: SceneKeys.FOCUS },
   ];
