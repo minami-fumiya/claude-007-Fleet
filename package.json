@@ -1,6 +1,6 @@
 {
   "name": "claude-007-fleet",
-  "version": "0.0.75-alpha",
+  "version": "0.0.76-alpha",
   "private": true,
   "type": "module",
   "scripts": {

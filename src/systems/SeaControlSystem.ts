@@ -60,6 +60,11 @@ export const COUNTER_HOURS = 3;
 /** A defence won pays this share of the area's first-clear reward. */
 export const DEFENSE_REWARD_SHARE = 0.3;
 
+/** 前線基地 (0.0.75): a stronghold's island holds a forward base from now on. */
+export function withOutpost(sea: ISeaControl, placeId: string): ISeaControl {
+  return (sea.outposts ?? []).includes(placeId) ? sea : { ...sea, outposts: [...(sea.outposts ?? []), placeId] };
+}
+
 interface IAreaLike { id: string; theater: string; training?: boolean; requires: string[]; requiresAny?: string[] }
 
 /** Read from a save: anything missing takes its default. */

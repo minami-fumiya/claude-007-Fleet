@@ -74,7 +74,7 @@ export function medalContext(save: Pick<ISave, 'nations'> & { wallet?: IWallet; 
   const theaters = new Set<string>();
   const groundSeen = new Set<string>();
   const ctx: Required<Omit<IMedalContext, 'totals' | 'clearedTheaters' | 'goldEarned'>> = {
-    areasCleared: 0, areasS: 0, shipsOwned: 0, researchDone: 0, captains: 0, captainLevel: 0, captainSinks: 0, carriersOwned: 0, maxDocks: 0, fullStock: 0, steelCap: 0, supplyLevel: 0, basesOpen: 0, farthestSea: 0, classesComplete: 0, expeditionKinds: 0, equipmentKinds: 0, ownSuperweapon: 0, aircraftComplete: 0, aircraftDeveloped: 0, worldBest: 0, openSeaSectors: 0, openSeaExplored: 0, groundTotal: 0, groundKinds: 0, shipTypes: 0, techLevels: 0, captainTraits: 0, midClasses: 0, escortsOwned: 0, researchTop: 0, parallelFacilities: 0, facilityLevels: 0, nationsPlayed: nations.length, rankIndex: 0, focusDone: 0, plannedOwned: 0, designsDrawn: 0, designsOwned: 0, twinMainDesigns: 0, designStage: 0, equipStarsMax: 0, foreignOwned: 0, shipsKnown: 0, seasHeld: 0, regionsHeld: 0, airHeld: 0, suppliedRegions: 0, outposts: 0, waysDone: 0, bestShipSinks: 0,
+    areasCleared: 0, areasS: 0, shipsOwned: 0, researchDone: 0, captains: 0, captainLevel: 0, captainSinks: 0, carriersOwned: 0, maxDocks: 0, fullStock: 0, steelCap: 0, supplyLevel: 0, basesOpen: 0, farthestSea: 0, classesComplete: 0, expeditionKinds: 0, equipmentKinds: 0, ownSuperweapon: 0, aircraftComplete: 0, aircraftDeveloped: 0, worldBest: 0, openSeaSectors: 0, openSeaExplored: 0, theatersEntered: 0, discoveries: 0, groundTotal: 0, groundKinds: 0, shipTypes: 0, techLevels: 0, captainTraits: 0, midClasses: 0, escortsOwned: 0, researchTop: 0, parallelFacilities: 0, facilityLevels: 0, nationsPlayed: nations.length, rankIndex: 0, focusDone: 0, plannedOwned: 0, designsDrawn: 0, designsOwned: 0, twinMainDesigns: 0, designStage: 0, equipStarsMax: 0, foreignOwned: 0, shipsKnown: 0, seasHeld: 0, regionsHeld: 0, airHeld: 0, suppliedRegions: 0, outposts: 0, waysDone: 0, bestShipSinks: 0,
   };
   for (const [nation, np] of nations) {
     if (!np) continue;
@@ -118,6 +118,8 @@ export function medalContext(save: Pick<ISave, 'nations'> & { wallet?: IWallet; 
     if (np.openSea) {
       ctx.openSeaSectors += sectorsSailed(np.openSea);
       ctx.openSeaExplored = Math.max(ctx.openSeaExplored, exploredCount(np.openSea.explored));
+      ctx.theatersEntered = Math.max(ctx.theatersEntered, np.openSea.theaters?.length ?? 0);
+      ctx.discoveries = Math.max(ctx.discoveries, np.openSea.found?.length ?? 0);
     }
     ctx.aircraftDeveloped += models.filter((m) => (np.aircraftDev ?? []).includes(m.id)).length;
     ctx.aircraftComplete = Math.max(ctx.aircraftComplete, models.length > 0 && models.every((m) => isDeveloped({ aircraftDev: np.aircraftDev ?? [] }, m)) ? 1 : 0);
