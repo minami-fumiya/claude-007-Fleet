@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
+    "test:balance": "vitest run Balance DifficultyCurve Economy EarlyGameLoop FleetPower FleetCost BattleRank RankSystem ProficiencySystem CaptainSystem ShipyardSystem DockSystem FacilitySystem ExpeditionDorm EventQuests QuestEvent Shop SeaControl074 WorldSim072 WorldEvents076",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --ext ts",
     "test:e2e": "playwright test",

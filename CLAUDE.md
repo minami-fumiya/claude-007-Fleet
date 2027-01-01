@@ -83,7 +83,8 @@ issue の「使うモデル」に、起動する時に選ぶモデルを書く�
 | `npm run test:e2e` | Playwright screen tests (all menu screens, portrait + landscape, a sortie) |
 | `npm run typecheck` | TypeScript type check (no emit) |
 | `npm run lint` | ESLint on `src/` |
-| `npm run balance` | 艦・資源・時間のバランスの表 (`scripts/balance.ts`) |
+| `npm run test:balance` | バランスの検査だけを回す (10 秒ほど) |
+| `npm run balance` | バランスの表 (`scripts/balance.ts`)。`-- --write` で `docs/balance/tables.md` に書く |
 | `npm run sim` | 戦闘の模擬 (AUTO の戦闘を流して勝率と時間を出す、`scripts/sim.mjs`) |
 | `npm run perf` | 動作速度の計測 (`scripts/perf.mjs`) |
 
@@ -139,7 +140,7 @@ issue の「使うモデル」に、起動する時に選ぶモデルを書く�
 - β 版からは、その版のセーブの fixture (「セーブデータを消さない」)
 
 ### 版ごとのバランス確認 (Balance review at every release, #223)
-どの版のリリースでも、リリース PR の前に全体のゲームバランスを確かめて調整する。
+どの版のリリースでも、リリース PR の前に全体のゲームバランスを確かめて調整する。**手順は `docs/specs/systems/balance-review.md`** (検査 → 表の差 → 記録。確認項目と検査の対応表もここ)。
 - 艦の強さ (艦種ごとに年代・格の順か)、作戦の難しさ (海域の敵と推奨艦隊の戦力比)、資源の収支 (序盤・中盤・終盤の 1 時間)、建造・入渠・施設の時間、育成と昇進の速さ、任務・イベント・S 評価の報酬を確かめる。
 - 結果は `docs/balance/<版>.md` に残し、前の版との差と、調整した値を書く。目安から外れた値はその版で直すか、issue にして次の版で直す。
 
@@ -173,7 +174,7 @@ public/assets/  # 配信する画像 (ships/)
 scripts/        # balance・sim・perf と、データから文書や番号を作る gen-*.ts
 docs/
   VERSIONS.md   # 版の履歴と計画 (版番号はここが正)
-  balance/      # 版ごとのバランス確認
+  balance/      # 版ごとのバランス確認 (tables.md は最新の表)
   review/       # 0.01 区切りの総点検
   specs/        # 仕様 (systems/・ships/・numbering.md など)。sprints/ は過去の記録
 tests/

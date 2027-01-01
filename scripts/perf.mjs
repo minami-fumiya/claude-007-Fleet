@@ -6,7 +6,11 @@
  *   npm run perf -- --seconds 30 --throttle 4
  */
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+
+/** The cloud container's browser, as in playwright.config.ts (its version differs from Playwright's own). */
+const LOCAL_CHROMIUM = '/opt/pw-browsers/chromium';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []),
@@ -16,7 +20,7 @@ const SECONDS = Number(args.seconds ?? 30);
 const THROTTLE = Number(args.throttle ?? 4);
 const base = args.url ?? `http://localhost:${PORT}`;
 const server = args.url ? null : spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (existsSync(LOCAL_CHROMIUM) ? LOCAL_CHROMIUM : undefined) });
 
 async function waitForServer(url, ms = 60_000) {
   const end = Date.now() + ms;

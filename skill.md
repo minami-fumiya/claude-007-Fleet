@@ -189,6 +189,11 @@ The rules are in `CLAUDE.md`「セーブデータを消さない」(the alpha ex
 - When adding a volume scale to an existing mix, raise the base gains so the default setting keeps today's loudness.
 
 ## Balance and simulation
+- The release review is `docs/specs/systems/balance-review.md` (#467): `npm run test:balance`, then the diff of
+  `docs/balance/tables.md`. A value off its target goes on a `KNOWN_…` list with its issue number; the exact-match lists
+  fail both when a new one appears and when an old one is fixed.
+- Measure a plain fleet with the reward ships already earned: most big German and Soviet ships are rewards, and leaving
+  them out made their seas look up to 1.8 times harder than the simulator found.
 - An analytic DPS / time-to-kill model plus invariant tests catches data outliers cheaply; confirm with real AUTO
   battles (`npm run sim`).
 - Test the invariant ("steel regen time ≤ 1.5× fuel/ammo for every ship") instead of pinning numbers, so later cost

@@ -18,8 +18,11 @@
  * Battles past 300 seconds are listed: a fight with no end in sight (only a submarine left, ships circling out of range).
  */
 import { spawn } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { chromium } from '@playwright/test';
+
+/** The cloud container's browser, as in playwright.config.ts (its version differs from Playwright's own). */
+const LOCAL_CHROMIUM = '/opt/pw-browsers/chromium';
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith('--') ? [...acc, [a.slice(2), all[i + 1]]] : acc), []),
@@ -49,7 +52,7 @@ async function waitForServer(url, ms = 60_000) {
 const server = args.url ? null : spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { stdio: 'ignore' });
 const base = args.url ?? `http://localhost:${PORT}`;
 // No GPU: the battle is stepped without drawing, and a software GPU only burns the CPU the battles need.
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--disable-gpu'] });
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || (existsSync(LOCAL_CHROMIUM) ? LOCAL_CHROMIUM : undefined), args: ['--disable-gpu'] });
 try {
   await waitForServer(base);
   const PAGES = Math.max(1, Number(args.pages ?? 1));
