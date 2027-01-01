@@ -605,7 +605,8 @@ export class OpenSeaChartScene extends Phaser.Scene {
     const fleets = this.d.fleets?.() ?? [];
     let y = top;
     add(this.add.text(x, y, '艦隊の一覧', eyebrowStyle(11, Css.gold)));
-    y += IS_PORTRAIT ? 40 : 22;
+    // Portrait: below the panel's two switches (史実の年表・艦隊の一覧).
+    y += IS_PORTRAIT ? 52 : 22;
     const hint = this.listNote || (this.dest ? '「ここへ回航」で、海図で選んだ所へ向かわせます' : '海図で行き先を選ぶと「ここへ回航」できます');
     const note = add(this.add.text(x, y, hint, textStyle(12, this.listNote ? Css.gold : Css.muted, { wordWrap: { width: w, useAdvancedWrap: true } })));
     y += note.height + 10;
