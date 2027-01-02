@@ -12,6 +12,9 @@ import ijn from '@/data/ships/ijn.json';
 import usn from '@/data/ships/usn.json';
 import km from '@/data/ships/km.json';
 import rn from '@/data/ships/rn.json';
+import fr from '@/data/ships/fr.json';
+import su from '@/data/ships/su.json';
+import rm from '@/data/ships/rm.json';
 import weapons from '@/data/weapons/weapons.json';
 
 /**
@@ -20,7 +23,7 @@ import weapons from '@/data/weapons/weapons.json';
  */
 
 const W = new Map((weapons.weapons as IWeaponData[]).map((w) => [w.id, w]));
-const ALL = ([...ijn.ships, ...usn.ships, ...km.ships, ...rn.ships] as IShipData[]).filter((s) => !s.fictional);
+const ALL = ([...ijn.ships, ...usn.ships, ...km.ships, ...rn.ships, ...fr.ships, ...su.ships, ...rm.ships] as IShipData[]).filter((s) => !s.fictional);
 const SURFACE = ALL.filter((s) => s.shipClass !== ShipClass.Carrier && s.shipClass !== ShipClass.Submarine);
 const BB_TARGET = { shipClass: ShipClass.Battleship, armor: 60 };
 const RESEARCH = researchModifiers(TECH_TREE, TECH_TREE.map((n) => n.id));
@@ -128,7 +131,9 @@ describe('progression balance (research + remodel)', () => {
       ALL.filter((s) => s.shipClass === ShipClass.Battleship && s.nation === n).sort(
         (a, b) => b.hp * shipDps(loadout(b), BB_TARGET) - a.hp * shipDps(loadout(a), BB_TARGET),
       )[0];
-    const nations = [...new Set(ALL.map((s) => s.nation))].filter((n) => ALL.some((s) => s.nation === n && s.shipClass === ShipClass.Battleship));
+    // A navy with no battleship after 1920 (the Soviet Union) fields its planned one instead: Balance.test weighs that (#319).
+    const nations = [...new Set(ALL.map((s) => s.nation))].filter((n) => ALL.some((s) => s.nation === n && s.shipClass === ShipClass.Battleship && (s.year ?? 0) > 1920));
+    expect(nations).toHaveLength(6);
     for (const a of nations) {
       for (const b of nations) {
         if (a === b) continue;

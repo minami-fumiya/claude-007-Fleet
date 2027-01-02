@@ -1,5 +1,7 @@
 # Balance Notes (Sprint 7)
 
+> 版ごとの確認の手順と、検査の対応表は `balance-review.md`。ここは開発初期の調整の記録。
+
 ## Tools
 - `src/systems/BalanceModel.ts` — analytic model: expected DPS of a loadout against a target
   (gun hit rate 45%, torpedo hit rate 30%, damage formula from `CombatSystem`), time-to-kill and duel ratio.
